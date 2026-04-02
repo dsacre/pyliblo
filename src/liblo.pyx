@@ -207,7 +207,7 @@ class ServerError(Exception):
 
 
 cdef int _msg_callback(const_char *path, const_char *types, lo_arg **argv,
-                       int argc, lo_message msg, void *cb_data) with gil:
+                       int argc, lo_message msg, void *cb_data) noexcept with gil:
     cdef int i
     cdef char t
     cdef unsigned char *ptr
@@ -232,12 +232,13 @@ cdef int _msg_callback(const_char *path, const_char *types, lo_arg **argv,
         elif t == 't': v = _timetag_to_double(argv[i].t)
         elif t == 'b':
             if PY_VERSION_HEX >= 0x03000000:
-                v = bytes(<unsigned char*>lo_blob_dataptr(argv[i]))
+                ptr = <unsigned char*>lo_blob_dataptr(<lo_blob>argv[i])
+                v = bytes(ptr)
             else:
                 # convert binary data to python list
                 v = []
-                ptr = <unsigned char*>lo_blob_dataptr(argv[i])
-                size = lo_blob_datasize(argv[i])
+                ptr = <unsigned char*>lo_blob_dataptr(<lo_blob>argv[i])
+                size = lo_blob_datasize(<lo_blob>argv[i])
                 for j from 0 <= j < size:
                     v.append(ptr[j])
         else:
@@ -293,19 +294,19 @@ cdef int _callback_num_args(func):
     return nargs if argspec.varargs is None else 5
 
 
-cdef int _bundle_start_callback(lo_timetag t, void *cb_data) with gil:
+cdef int _bundle_start_callback(lo_timetag t, void *cb_data) noexcept with gil:
     cb = <object>cb_data
     r = cb.start_func(_timetag_to_double(t), cb.user_data)
     return r if r is not None else 0
 
 
-cdef int _bundle_end_callback(void *cb_data) with gil:
+cdef int _bundle_end_callback(void *cb_data) noexcept with gil:
     cb = <object>cb_data
     r = cb.end_func(cb.user_data)
     return r if r is not None else 0
 
 
-cdef void _err_handler(int num, const_char *msg, const_char *where) with gil:
+cdef void _err_handler(int num, const_char *msg, const_char *where) noexcept with gil:
     # can't raise exception in cdef callback function, so use a global variable
     # instead
     global __exception
@@ -957,7 +958,7 @@ cdef class Message:
         if t == 'i':
             lo_message_add_int32(self._message, int(value))
         elif t == 'h':
-            lo_message_add_int64(self._message, long(value))
+            lo_message_add_int64(self._message, int(value))
         elif t == 'f':
             lo_message_add_float(self._message, float(value))
         elif t == 'd':
@@ -998,7 +999,7 @@ cdef class Message:
             lo_message_add_true(self._message)
         elif value is False:
             lo_message_add_false(self._message)
-        elif isinstance(value, (int, long)):
+        elif isinstance(value, int):
             try:
                 lo_message_add_int32(self._message, <int32_t>value)
             except OverflowError:
@@ -1046,7 +1047,7 @@ cdef class Bundle:
 
         if len(messages) and not isinstance(messages[0], Message):
             t = messages[0]
-            if isinstance(t, (float, int, long)):
+            if isinstance(t, (float, int)):
                 tt = _double_to_timetag(t)
             elif isinstance(t, tuple) and len(t) == 2:
                 tt.sec, tt.frac = t
